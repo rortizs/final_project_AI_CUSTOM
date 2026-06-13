@@ -3,10 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from backend.assistant import answer_question
-from backend.context_store import ContextStore
-
-
-context_store = ContextStore()
+from backend.store import context_store
 
 
 class ExamRequestHandler(BaseHTTPRequestHandler):
@@ -39,7 +36,12 @@ class ExamRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
 
         if parsed.path == "/api/ask":
-            payload = self._read_json()
+            try:
+                payload = self._read_json()
+            except ValueError as err:
+                self._send_json(400, {"error": "invalid request body", "detail": str(err)})
+                return
+
             user_id = payload.get("user_id")
             question = payload.get("question")
 
@@ -51,7 +53,12 @@ class ExamRequestHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/context":
-            payload = self._read_json()
+            try:
+                payload = self._read_json()
+            except ValueError as err:
+                self._send_json(400, {"error": "invalid request body", "detail": str(err)})
+                return
+
             user_id = payload.get("user_id")
             key = payload.get("key")
             value = payload.get("value")
@@ -75,8 +82,16 @@ class ExamRequestHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         if length == 0:
             return {}
-        raw_body = self.rfile.read(length).decode("utf-8")
-        return json.loads(raw_body)
+        raw = self.rfile.read(length)
+        try:
+            raw_body = raw.decode("utf-8")
+        except UnicodeDecodeError as err:
+            raise ValueError("request body is not valid UTF-8: %s" % err)
+
+        try:
+            return json.loads(raw_body)
+        except json.JSONDecodeError as err:
+            raise ValueError("request body is not valid JSON: %s" % err)
 
     def _send_json(self, status_code, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
